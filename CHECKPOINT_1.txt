@@ -1,0 +1,82 @@
+#!/bin/bash
+
+LOG_FILE="/var/log/system_health.log"
+DATE=$(date)
+
+echo "===================================="
+echo "===== SYSTEM HEALTH REPORT ====="
+echo "Date: $DATE"
+echo "===================================="
+
+echo ""
+echo "---- SYSTEM INFO ----"
+HOSTNAME=$(hostname)
+KERNEL=$(uname -r)
+OS=$(lsb_release -d 2>/dev/null | cut -f2)
+UPTIME=$(uptime -p)
+
+echo "Hostname: $HOSTNAME"
+echo "OS: $OS"
+echo "Kernel: $KERNEL"
+echo "Uptime: $UPTIME"
+
+echo ""
+echo "---- CPU & MEMORY ----"
+
+CPU_USAGE=$(top -bn1 | grep "Cpu(s)" | awk '{print 100 - $8}')
+echo "CPU Usage: $CPU_USAGE %"
+
+echo "Top 5 CPU Processes:"
+ps -eo pid,comm,%cpu --sort=-%cpu | head -n 6
+
+MEMORY=$(free -h | awk '/Mem:/ {print $3 " / " $2}')
+echo "Memory Usage: $MEMORY"
+
+echo ""
+echo "---- DISK USAGE ----"
+df -h | awk 'NR==1 {print} NR>1 {
+    print $0
+    gsub("%","",$5)
+    if ($5+0 > 80)
+        print "WARNING: Partition " $1 " is above 80% usage!"
+}'
+
+echo ""
+echo "---- NETWORK STATUS ----"
+IP=$(hostname -I | awk '{print $1}')
+echo "IP Address: $IP"
+
+ping -c 2 google.com > /dev/null 2>&1
+if [ $? -eq 0 ]; then
+    echo "Network: OK (Ping successful)"
+else
+    echo "Network: FAILED"
+fi
+
+echo ""
+echo "---- SERVICES STATUS ----"
+
+for SERVICE in ssh apache2; do
+    if systemctl is-active --quiet $SERVICE; then
+        echo "$SERVICE: active"
+    else
+        echo "$SERVICE: inactive"
+    fi
+done
+
+echo ""
+echo "Report saved to $LOG_FILE"
+echo "===================================="
+
+# Save to log file with timestamp
+{
+echo "===== SYSTEM HEALTH REPORT ====="
+echo "Date: $DATE"
+echo "Hostname: $HOSTNAME"
+echo "Uptime: $UPTIME"
+echo "CPU Usage: $CPU_USAGE %"
+echo "Memory Usage: $MEMORY"
+df -h
+echo "IP Address: $IP"
+echo "------------------------------------"
+} | sudo tee -a $LOG_FILE > /dev/null
